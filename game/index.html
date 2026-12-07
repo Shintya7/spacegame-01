@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>Emberlight — Survey the Vela Reach</title>
+<style>
+  :root {
+    --ink: #e8eef7;
+    --dim: #b9c8dc;
+    --panel: rgba(8, 14, 30, 0.82);
+    --line: rgba(159, 216, 255, 0.35);
+    --amber: #ffd98a;
+    --green: #9fe8b0;
+    --blue: #9fd8ff;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #04060d; }
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  #stage { position: relative; width: 1280px; height: 800px; }
+  canvas { display: block; width: 1280px; height: 800px; background: #050914; }
+
+  .hud {
+    position: absolute; left: 0; right: 0; top: 0;
+    display: flex; gap: 12px; align-items: center;
+    padding: 10px 12px;
+    background: linear-gradient(rgba(4, 8, 18, 0.88), rgba(4, 8, 18, 0.55) 80%, transparent);
+    font-size: 12.5px; pointer-events: none;
+  }
+  .hud .brand { font-weight: 700; letter-spacing: 0.14em; color: var(--amber); white-space: nowrap; }
+  .meter { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+  .meter .bar {
+    width: 84px; height: 9px; border: 1px solid var(--line);
+    border-radius: 5px; overflow: hidden; background: rgba(255,255,255,0.06);
+  }
+  .meter .fill { height: 100%; transition: width 0.2s; }
+  #fuel-fill { background: linear-gradient(90deg, #ffb347, #ffd98a); }
+  #hull-fill { background: linear-gradient(90deg, #57c785, #9fe8b0); }
+  .meter b { font-weight: 600; }
+  .stat { white-space: nowrap; }
+  .stat b { color: var(--blue); font-weight: 600; }
+
+  #log {
+    position: absolute; right: 12px; top: 54px; width: 308px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    padding: 10px 12px; font-size: 12.5px; line-height: 1.45;
+    max-height: 300px; overflow: hidden; pointer-events: none;
+  }
+  #log::before {
+    content: "SURVEY LOG"; display: block;
+    font-size: 11px; letter-spacing: 0.22em; color: var(--amber); margin-bottom: 6px;
+  }
+  #log div { margin-bottom: 5px; }
+  .log-scan { color: var(--blue); }
+  .log-harvest { color: var(--green); }
+  .log-discovery { color: var(--amber); font-weight: 600; }
+  .log-warn { color: #ff9d8a; }
+  .log-info { color: var(--dim); }
+
+  #actions {
+    position: absolute; left: 12px; bottom: 12px;
+    display: flex; gap: 8px; align-items: center;
+  }
+  #actions button {
+    font: 600 13px "Segoe UI", system-ui, sans-serif; color: var(--ink);
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+    padding: 9px 14px; cursor: pointer;
+  }
+  #actions button:hover:not(:disabled) { border-color: var(--amber); color: var(--amber); }
+  #actions button:disabled { opacity: 0.38; cursor: default; }
+  #site-line {
+    margin-left: 6px; font-size: 13px; color: var(--dim);
+    text-shadow: 0 1px 3px #000; max-width: 560px;
+  }
+
+  #banner {
+    position: absolute; left: 50%; top: 64px; transform: translateX(-50%);
+    background: rgba(40, 26, 4, 0.92); border: 1px solid var(--amber); border-radius: 8px;
+    color: var(--amber); font-weight: 600; font-size: 14px; padding: 10px 18px;
+    max-width: 760px; text-align: center; opacity: 0; transition: opacity 0.3s;
+    pointer-events: none;
+  }
+  #banner.show { opacity: 1; }
+  #flash {
+    position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%);
+    color: var(--ink); font-size: 13px; text-shadow: 0 1px 4px #000;
+    opacity: 0; transition: opacity 0.3s; pointer-events: none; white-space: nowrap;
+  }
+  #flash.show { opacity: 1; }
+
+  .overlay {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(3, 6, 14, 0.72); backdrop-filter: blur(2px);
+  }
+  .overlay.hidden { display: none; }
+  .card {
+    width: 640px; background: var(--panel); border: 1px solid var(--line);
+    border-radius: 12px; padding: 30px 36px; text-align: center;
+  }
+  .card h1 {
+    font-size: 44px; letter-spacing: 0.22em; color: var(--amber); margin-bottom: 4px;
+  }
+  .card h2 { font-size: 15px; font-weight: 400; letter-spacing: 0.3em; color: var(--blue); margin-bottom: 18px; }
+  .card p { font-size: 14.5px; line-height: 1.6; color: var(--dim); margin-bottom: 12px; text-align: left; }
+  .card p b { color: var(--ink); }
+  .keys { font-size: 13px; color: var(--dim); line-height: 1.9; text-align: left; margin: 0 auto 18px; width: fit-content; }
+  .keys b { color: var(--ink); background: rgba(255,255,255,0.08); border: 1px solid var(--line); border-radius: 4px; padding: 1px 7px; font-weight: 600; }
+  .big-btn {
+    font: 700 16px "Segoe UI", system-ui, sans-serif; letter-spacing: 0.12em;
+    color: #1a1206; background: var(--amber); border: none; border-radius: 8px;
+    padding: 13px 34px; cursor: pointer;
+  }
+  .big-btn:hover { filter: brightness(1.1); }
+  #end-title { font-size: 34px; letter-spacing: 0.2em; margin-bottom: 10px; }
+  #end-title.won { color: var(--green); }
+  #end-title.lost { color: #ff9d8a; }
+  #end-stats { margin: 16px auto 20px; width: 420px; text-align: left; font-size: 14px; }
+  #end-stats div { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid rgba(159,216,255,0.14); }
+  #end-stats span { color: var(--dim); }
+  .hint { margin-top: 14px; font-size: 12.5px; color: var(--dim); }
+  #paused { background: rgba(3, 6, 14, 0.55); }
+  #paused .card { width: 380px; padding: 24px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game" width="1280" height="800"></canvas>
+
+  <div class="hud">
+    <span class="brand">✦ EMBERLIGHT</span>
+    <span class="meter">FUEL <span class="bar"><span class="fill" id="fuel-fill" style="width:100%"></span></span><b id="fuel-num">100 / 100</b></span>
+    <span class="meter">HULL <span class="bar"><span class="fill" id="hull-fill" style="width:100%"></span></span><b id="hull-num">100 / 100</b></span>
+    <span class="stat">SOLS <b id="sols-num">12.0</b></span>
+    <span class="stat">CARGO <b id="cargo-num">0 / 60 · ⬡ 0</b></span>
+    <span class="stat">QUOTA <b id="quota-num">0/6 sites · 0/40 cargo</b></span>
+    <span class="stat">SPEED <b id="speed-num">0 m/s</b></span>
+    <span class="stat">COURSE <b id="target-num">—</b></span>
+  </div>
+
+  <div id="log"></div>
+  <div id="banner"></div>
+  <div id="flash"></div>
+
+  <div id="actions">
+    <button id="btn-scan">SCAN&nbsp;[E]</button>
+    <button id="btn-harvest">HARVEST&nbsp;[H]</button>
+    <button id="btn-dock">DOCK / FINISH&nbsp;[F]</button>
+    <span id="site-line">No site in range. Click a world to fly there.</span>
+  </div>
+
+  <div id="title" class="overlay">
+    <div class="card">
+      <h1>EMBERLIGHT</h1>
+      <h2>SURVEY THE VELA REACH</h2>
+      <p>You fly the survey skiff <b>Kestrel-9</b>. Twelve sols to chart the Vela Reach:
+      scan its worlds, harvest what they hold, and bring the haul home to
+      <b>Port Meridian</b>. Fuel burns every time you thrust; every scan, harvest
+      and refuel eats the clock. Somewhere out past the charts, something is
+      waiting to be found.</p>
+      <p><b>Win:</b> chart 6 sites and haul 40 cargo home, then dock at Port Meridian.</p>
+      <div class="keys">
+        <b>W A S D</b> / <b>← ↑ ↓ →</b> thrust &nbsp;·&nbsp; <b>Space</b> brake<br>
+        <b>Click a world</b> autopilot &nbsp;·&nbsp; <b>E</b> scan &nbsp;·&nbsp; <b>H</b> harvest &nbsp;·&nbsp; <b>F</b> dock / refuel<br>
+        <b>P</b> pause &nbsp;·&nbsp; <b>R</b> fly again
+      </div>
+      <button class="big-btn" id="btn-launch">LAUNCH SURVEY</button>
+      <div class="hint">Or press Enter. No account, no network — the whole game is in this page.</div>
+    </div>
+  </div>
+
+  <div id="paused" class="overlay hidden">
+    <div class="card"><h2 style="margin:0">PAUSED — press P to resume</h2></div>
+  </div>
+
+  <div id="end" class="overlay hidden">
+    <div class="card">
+      <h1 id="end-title">SURVEY COMPLETE</h1>
+      <p id="end-text" style="text-align:center"></p>
+      <div id="end-stats"></div>
+      <button class="big-btn" id="btn-again">FLY AGAIN</button>
+      <div class="hint">Or press R.</div>
+    </div>
+  </div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
